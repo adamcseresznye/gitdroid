@@ -2,13 +2,13 @@ package dev.gitdroid
 
 import android.app.Activity
 import android.app.AlertDialog
+import android.content.ActivityNotFoundException
 import android.content.Intent
+import android.content.res.ColorStateList
+import android.net.Uri
 import android.os.Bundle
-import android.os.Environment
 import android.text.Editable
 import android.text.TextWatcher
-import android.view.Menu
-import android.view.MenuItem
 import android.view.View
 import android.view.ViewGroup
 import android.view.WindowManager
@@ -18,6 +18,7 @@ import android.widget.Button
 import android.widget.EditText
 import android.widget.LinearLayout
 import android.widget.ListView
+import android.widget.PopupMenu
 import android.widget.TextView
 import android.widget.Toast
 import java.io.File
@@ -27,6 +28,11 @@ class MainActivity : Activity() {
     private lateinit var store: Store
     private var repos = emptyList<Repo>()
     private var confirmDialog: AlertDialog? = null
+    private var loadingRepos = false
+
+    private val lines = intArrayOf(
+        R.color.line_orange, R.color.line_blue, R.color.line_green, R.color.line_purple, R.color.line_amber,
+    )
 
     private val adapter = object : BaseAdapter() {
         override fun getCount() = repos.size
@@ -36,12 +42,34 @@ class MainActivity : Activity() {
             val row = recycled ?: layoutInflater.inflate(R.layout.row, parent, false)
             val repo = repos[position]
             val busy = Syncer.running[repo.name]
-            row.findViewById<TextView>(R.id.name).text = repo.name
-            row.findViewById<TextView>(R.id.status).text = busy ?: repo.status
+            val color = getColor(lines[position % lines.size])
+            row.findViewById<RailView>(R.id.rail).apply {
+                this.color = color
+                moving = busy != null
+            }
+            row.findViewById<TextView>(R.id.name).text = repo.name.substringAfter('/')
+            row.findViewById<TextView>(R.id.place).text =
+                "${repo.name.substringBefore('/')} · ${shortPath(repo.dir)}"
+            row.findViewById<TextView>(R.id.status).apply {
+                text = busy ?: repo.status
+                val failed = busy == null && (repo.status.startsWith("Failed") || repo.status.startsWith("Not synced:"))
+                setTextColor(getColor(if (failed) R.color.error else R.color.ink))
+            }
             row.findViewById<Button>(R.id.sync).apply {
                 isEnabled = busy == null
-                contentDescription = "Sync ${repo.name}"
+                alpha = if (busy == null) 1f else 0.5f
+                text = if (busy == null) "Sync" else "Syncing…"
+                backgroundTintList = ColorStateList.valueOf(color)
+                contentDescription = "$text ${repo.name}"
                 setOnClickListener { if (ready()) Syncer.sync(this@MainActivity, repo.name) }
+            }
+            row.findViewById<Button>(R.id.open).apply {
+                contentDescription = "Open folder of ${repo.name}"
+                setOnClickListener { openFolder(File(repo.dir)) }
+            }
+            row.findViewById<View>(R.id.more).apply {
+                contentDescription = "More options for ${repo.name}"
+                setOnClickListener { showMenu(it, repo) }
             }
             return row
         }
@@ -54,7 +82,14 @@ class MainActivity : Activity() {
         val list = findViewById<ListView>(R.id.list)
         list.adapter = adapter
         list.emptyView = findViewById(R.id.empty)
-        list.setOnItemClickListener { _, _, position, _ -> showRepo(repos[position]) }
+        findViewById<View>(R.id.syncAll).setOnClickListener {
+            if (ready()) repos.forEach { Syncer.sync(this, it.name) }
+        }
+        findViewById<View>(R.id.settings).setOnClickListener {
+            startActivity(Intent(this, SettingsActivity::class.java))
+        }
+        findViewById<Button>(R.id.add).setOnClickListener { if (ready()) loadRepoList() }
+        if (savedInstanceState == null && !SetupActivity.complete(store)) openSetup()
     }
 
     private val onSyncChange: () -> Unit = { refresh() }
@@ -76,6 +111,12 @@ class MainActivity : Activity() {
     private fun refresh() {
         repos = store.repos
         adapter.notifyDataSetChanged()
+        val ready = SetupActivity.complete(store)
+        findViewById<Button>(R.id.add).text = if (ready) "Add repo" else "Finish setup"
+        findViewById<View>(R.id.syncAll).visibility = if (repos.isEmpty()) View.GONE else View.VISIBLE
+        findViewById<TextView>(R.id.emptyText).text =
+            if (ready) "Add a repo and its files appear in ${shortPath(store.root!!)}."
+            else "A few steps link GitHub to this phone."
         if (Syncer.running.isEmpty()) window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         else window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         askAboutDeletions()
@@ -103,41 +144,42 @@ class MainActivity : Activity() {
             .show()
     }
 
-    override fun onCreateOptionsMenu(menu: Menu): Boolean {
-        menu.add(0, ADD, 0, "Add repo").setShowAsAction(MenuItem.SHOW_AS_ACTION_ALWAYS)
-        menu.add(0, SYNC_ALL, 1, "Sync all").setShowAsAction(MenuItem.SHOW_AS_ACTION_ALWAYS)
-        menu.add(0, SETTINGS, 2, "Settings")
-        return true
+    private fun openSetup() = startActivityForResult(Intent(this, SetupActivity::class.java), SETUP)
+
+    @Deprecated("Deprecated in Java")
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        if (requestCode == SETUP && resultCode == SetupActivity.RESULT_ADD_REPO) loadRepoList()
     }
 
-    override fun onOptionsItemSelected(item: MenuItem): Boolean {
-        when (item.itemId) {
-            ADD -> if (ready()) loadRepoList()
-            SYNC_ALL -> if (ready()) repos.forEach { Syncer.sync(this, it.name) }
-            SETTINGS -> startActivity(Intent(this, SettingsActivity::class.java))
-            else -> return super.onOptionsItemSelected(item)
-        }
-        return true
-    }
-
-    /** Opens Settings and returns false while setup is incomplete. */
+    /** Opens setup and returns false while it is incomplete. */
     private fun ready(): Boolean {
-        val ok = store.token != null && store.root != null && Environment.isExternalStorageManager()
-        if (!ok) {
-            toast("Finish setup first")
-            startActivity(Intent(this, SettingsActivity::class.java))
-        }
+        val ok = SetupActivity.complete(store)
+        if (!ok) openSetup()
         return ok
     }
 
     private fun loadRepoList() {
-        val token = store.token ?: return
+        if (loadingRepos) return
+        loadingRepos = true
         toast("Loading your repos…")
+        val accounts = store.accounts
         thread {
-            val result = runCatching { GitHub.repos(token) }
+            val results = accounts.map { account ->
+                account to runCatching { GitHub.repos(store.token(account.id), account.id) }
+            }
             runOnUiThread {
+                loadingRepos = false
                 if (isFinishing || isDestroyed) return@runOnUiThread
-                result.onSuccess(::pickRepo).onFailure { message("Could not list repos", it.message) }
+                val failures = results.mapNotNull { (account, result) ->
+                    result.exceptionOrNull()?.let { "@${account.login}: ${it.message}" }
+                }
+                if (failures.isNotEmpty()) message("Could not list all repos", failures.joinToString("\n"))
+                // A repo seen by two accounts is added through one that can upload to it.
+                val found = results.flatMap { it.second.getOrDefault(emptyList()) }
+                    .sortedByDescending { it.canPush }
+                    .distinctBy { it.name.lowercase() }
+                    .sortedBy { it.name.lowercase() }
+                if (found.isNotEmpty() || failures.isEmpty()) pickRepo(found)
             }
         }
     }
@@ -145,14 +187,22 @@ class MainActivity : Activity() {
     private fun pickRepo(all: List<RemoteRepo>) {
         val added = repos.map { it.name }.toSet()
         val available = all.filter { it.name !in added }
-        if (available.isEmpty()) return message("Add repo", "No other repos are visible to your token.")
+        if (available.isEmpty()) return message("Add repo", "There are no other repos to add.")
+        val logins = store.accounts.associate { it.id to it.login }
 
         var shown = available
         val names = ArrayAdapter<String>(this, android.R.layout.simple_list_item_1, mutableListOf())
         fun show(query: String) {
             shown = available.filter { it.name.contains(query.trim(), ignoreCase = true) }
             names.clear()
-            names.addAll(shown.map { if (it.private) "${it.name} (private)" else it.name })
+            names.addAll(shown.map { repo ->
+                val notes = listOfNotNull(
+                    "private".takeIf { repo.private },
+                    "download only".takeIf { !repo.canPush },
+                    logins[repo.account]?.let { "via @$it" }?.takeIf { logins.size > 1 },
+                )
+                if (notes.isEmpty()) repo.name else "${repo.name}\n${notes.joinToString(" · ")}"
+            })
         }
         show("")
         val search = EditText(this).apply {
@@ -164,13 +214,13 @@ class MainActivity : Activity() {
                 override fun afterTextChanged(s: Editable) = show(s.toString())
             })
         }
-        val list = ListView(this).apply { adapter = names }
         val side = (20 * resources.displayMetrics.density).toInt()
         val noMatch = TextView(this).apply {
-            text = "No match. Check on GitHub that your token includes this repo."
+            text = "No repo matches. Is it on another GitHub account? Add that account in Settings."
             setPadding(0, side, 0, side)
             visibility = View.GONE
         }
+        val list = ListView(this).apply { adapter = names }
         list.emptyView = noMatch
         val content = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
@@ -200,24 +250,57 @@ class MainActivity : Activity() {
             val other = it.dir.lowercase() + "/"
             path.startsWith(other) || other.startsWith(path)
         }
-        val empty = !dir.exists() || dir.list()?.isEmpty() == true
-        if (overlaps || !empty) {
-            return message("Folder already in use", "Move or rename ${dir.path}, or choose another folder in Settings.")
+        if (overlaps) {
+            return message(
+                "Folder already in use",
+                "Another repo syncs ${shortPath(dir.path)}. Choose another folder in Settings.",
+            )
         }
+        if (!dir.exists() || dir.list()?.isEmpty() == true) return start(remote, dir)
+        if (dir.list() == null) return message("Cannot use this folder", "${shortPath(dir.path)} is not a readable folder.")
+        // Typically the files a removed repo left behind. With no shared history nothing gets deleted.
+        val public = if (remote.private) "" else "\n\nThis repo is public: uploaded files are visible to everyone."
+        AlertDialog.Builder(this)
+            .setTitle("Files are already there")
+            .setMessage(
+                "${shortPath(dir.path)} is not empty. Sync it with ${remote.name}?\n\n" +
+                    "Files only on the phone are uploaded, files only on GitHub are downloaded, " +
+                    "and where they differ both versions are kept.$public"
+            )
+            .setNegativeButton("Cancel", null)
+            .setPositiveButton("Sync these files") { _, _ -> start(remote, dir) }
+            .show()
+    }
+
+    private fun start(remote: RemoteRepo, dir: File) {
+        val current = store.repos
+        if (current.any { it.name == remote.name }) return
         if (!dir.isDirectory && !dir.mkdirs()) return message("Could not create folder", dir.path)
         store.gitDir(remote.name).deleteRecursively()
-        store.repos = current + Repo(remote.name, remote.branch, dir.path, "Not synced yet")
+        store.repos = current + Repo(remote.name, remote.branch, dir.path, "Not synced yet", remote.account)
         refresh()
         Syncer.sync(this, remote.name)
     }
 
-    private fun showRepo(repo: Repo) {
-        AlertDialog.Builder(this)
-            .setTitle(repo.name)
-            .setMessage("Folder: ${repo.dir}\nBranch: ${repo.branch}\n\n${repo.status}")
-            .setPositiveButton("Close", null)
-            .setNeutralButton("Remove…") { _, _ -> confirmRemove(repo) }
-            .show()
+    private fun showMenu(anchor: View, repo: Repo) {
+        PopupMenu(this, anchor).apply {
+            menu.add("Details").setOnMenuItemClickListener {
+                message(repo.name, "Folder: ${repo.dir}\nBranch: ${repo.branch}\n\n${repo.status}")
+                true
+            }
+            menu.add("View on GitHub").setOnMenuItemClickListener {
+                try {
+                    startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://github.com/${repo.name}")))
+                } catch (e: ActivityNotFoundException) {
+                    toast("No browser found")
+                }
+                true
+            }
+            menu.add("Remove from GitDroid").setOnMenuItemClickListener {
+                confirmRemove(repo)
+                true
+            }
+        }.show()
     }
 
     private fun confirmRemove(repo: Repo) {
@@ -225,8 +308,8 @@ class MainActivity : Activity() {
         AlertDialog.Builder(this)
             .setTitle("Remove ${repo.name}?")
             .setMessage(
-                "The files stay in ${repo.dir}. Changes that were not synced will not reach GitHub. " +
-                    "To add this repo again, move or delete that folder first."
+                "The files stay in ${shortPath(repo.dir)}. Changes that were not synced will not reach GitHub " +
+                    "unless you add this repo again."
             )
             .setNegativeButton("Cancel", null)
             .setPositiveButton("Remove") { _, _ ->
@@ -246,8 +329,6 @@ class MainActivity : Activity() {
     private fun toast(text: String) = Toast.makeText(this, text, Toast.LENGTH_SHORT).show()
 
     private companion object {
-        const val ADD = 1
-        const val SYNC_ALL = 2
-        const val SETTINGS = 3
+        const val SETUP = 1
     }
 }

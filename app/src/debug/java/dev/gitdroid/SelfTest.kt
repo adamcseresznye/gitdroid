@@ -151,6 +151,24 @@ private fun selfTest(shared: File, private: File) {
     expect("missing folder is an error", runCatching { phone.sync() }.exceptionOrNull() is SyncError, true)
     check(moved.renameTo(phone.dir))
 
+    // A removed repo added again: a folder with files but no history of its own.
+    laptop.sync()
+    val again = Device("again")
+    laptop.dir.copyRecursively(again.dir, overwrite = true)
+    val onGitHub = again.names()
+    expect("re-adding identical files changes nothing", again.sync().let { it.pushed || it.conflictCopies.isNotEmpty() }, false)
+    val returned = Device("returned")
+    laptop.dir.copyRecursively(returned.dir, overwrite = true)
+    returned.write("clash", "changed while removed")
+    returned.write("added.md", "new while removed")
+    returned.delete("blob.bin")
+    expect("re-adding keeps a differing file", returned.sync().conflictCopies, listOf("clash (phone copy)"))
+    expect("re-adding restores a missing file", File(returned.dir, "blob.bin").isFile, true)
+    laptop.sync()
+    expect("re-adding uploads a new file", laptop.read("added.md"), "new while removed")
+    expect("re-adding deletes nothing", laptop.names().containsAll(onGitHub), true)
+    phone.sync()
+
     // A name Android cannot store can only be created directly in the remote.
     remote.newObjectInserter().use { inserter ->
         val blob = inserter.insert(Constants.OBJ_BLOB, "x".toByteArray())

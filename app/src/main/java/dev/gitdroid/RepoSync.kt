@@ -314,6 +314,10 @@ class RepoSync(
 
     private fun apply(repo: Repository, headId: ObjectId?, target: RevCommit) {
         validate(repo, target)
+        // Git ignores empty folders, but one left where a file now belongs would block the checkout.
+        read(repo, target).keys.map { File(workDir, it) }
+            .filter { folder -> folder.isDirectory && folder.walk().all { it.isDirectory } }
+            .forEach { it.deleteRecursively() }
         val oldTree = headId?.let { id -> RevWalk(repo).use { it.parseCommit(id).tree.id } }
         val cache = repo.lockDirCache()
         try {

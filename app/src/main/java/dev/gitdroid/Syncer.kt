@@ -33,8 +33,7 @@ object Syncer {
         if (name in running) return
         val store = Store(context.applicationContext)
         val repo = store.repos.find { it.name == name } ?: return
-        val token = store.token
-        val account = store.account
+        val account = store.accounts.find { it.id == repo.account }
         val gitDir = store.gitDir(name)
         toConfirm.remove(name)
         running[name] = "Waiting…"
@@ -44,7 +43,8 @@ object Syncer {
             var deletions: Int? = null
             val status = try {
                 check(Environment.isExternalStorageManager()) { "Allow file access in Settings" }
-                check(token != null && account != null) { "Add your token in Settings" }
+                check(account != null) { "Add the GitHub account for this repo in Settings" }
+                val token = store.token(account.id)
                 val monitor = object : EmptyProgressMonitor() {
                     override fun beginTask(title: String, totalWork: Int) {
                         main.post {

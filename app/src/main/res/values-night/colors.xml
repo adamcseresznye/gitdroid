@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="paper">#121212</color>
+    <color name="ink">#F2F2F2</color>
+    <color name="muted">#B5B5B5</color>
+    <color name="rule">#333333</color>
+    <color name="soft">#2A2A2A</color>
+    <color name="header">#000000</color>
+    <color name="error">#FF9B93</color>
+    <color name="link">#8CBEF2</color>
+    <bool name="light_nav">false</bool>
+</resources>

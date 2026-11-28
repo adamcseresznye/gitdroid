@@ -1,19 +1,16 @@
 package dev.gitdroid
 
 import android.app.Activity
+import android.app.AlertDialog
 import android.content.Intent
-import android.net.Uri
 import android.os.Bundle
 import android.os.Environment
-import android.provider.DocumentsContract
-import android.provider.Settings
-import android.view.MenuItem
+import android.view.View
+import android.view.ViewGroup
 import android.widget.Button
-import android.widget.EditText
 import android.widget.TextView
 import android.widget.Toast
 import java.io.File
-import kotlin.concurrent.thread
 
 class SettingsActivity : Activity() {
     private lateinit var store: Store
@@ -22,16 +19,19 @@ class SettingsActivity : Activity() {
         super.onCreate(savedInstanceState)
         store = Store(this)
         setContentView(R.layout.settings)
-        actionBar?.setDisplayHomeAsUpEnabled(true)
-        findViewById<Button>(R.id.save).setOnClickListener { signIn() }
+        findViewById<View>(R.id.back).setOnClickListener { finish() }
+        findViewById<Button>(R.id.addAccount).setOnClickListener {
+            startActivity(
+                Intent(this, SetupActivity::class.java).putExtra(SetupActivity.ADD_ACCOUNT, true)
+            )
+        }
         findViewById<Button>(R.id.folder).setOnClickListener {
             startActivityForResult(Intent(Intent.ACTION_OPEN_DOCUMENT_TREE), PICK_FOLDER)
         }
-        findViewById<Button>(R.id.access).setOnClickListener {
-            startActivity(
-                Intent(Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION, Uri.parse("package:$packageName"))
-            )
+        findViewById<Button>(R.id.openRoot).setOnClickListener {
+            store.root?.let { openFolder(File(it)) }
         }
+        findViewById<Button>(R.id.access).setOnClickListener { startActivity(fileAccessIntent(this)) }
     }
 
     override fun onResume() {
@@ -40,58 +40,52 @@ class SettingsActivity : Activity() {
     }
 
     private fun show() {
-        findViewById<TextView>(R.id.account).text = store.account
-            ?.takeIf { store.token != null }
-            ?.let { "Signed in as ${it.login}" } ?: "Not signed in"
-        findViewById<TextView>(R.id.root).text = store.root ?: "No folder chosen"
-        val allowed = Environment.isExternalStorageManager()
+        val list = findViewById<ViewGroup>(R.id.accounts)
+        list.removeAllViews()
+        store.accounts.forEach { account ->
+            val row = layoutInflater.inflate(R.layout.account, list, false)
+            row.findViewById<TextView>(R.id.login).text = "@${account.login}"
+            row.findViewById<TextView>(R.id.fullName).text = account.name
+            row.findViewById<Button>(R.id.remove).apply {
+                contentDescription = "Remove @${account.login}"
+                setOnClickListener { confirmRemove(account) }
+            }
+            list.addView(row)
+        }
+        findViewById<View>(R.id.noAccounts).visibility =
+            if (store.accounts.isEmpty()) View.VISIBLE else View.GONE
+        findViewById<TextView>(R.id.root).text = store.root?.let(::shortPath) ?: "No folder chosen"
+        findViewById<View>(R.id.openRoot).visibility = if (store.root == null) View.GONE else View.VISIBLE
         findViewById<TextView>(R.id.accessState).text =
-            if (allowed) "File access allowed" else "File access not allowed yet"
+            if (Environment.isExternalStorageManager()) "Allowed" else "Not allowed yet. Syncing needs it."
     }
 
-    private fun signIn() {
-        val field = findViewById<EditText>(R.id.token)
-        val token = field.text.toString().trim()
-        // Anything else cannot be a token, and an invalid header error would echo it on screen.
-        if (token.isEmpty() || token.any { it !in '!'..'~' }) return toast("That is not a valid token")
-        val button = findViewById<Button>(R.id.save)
-        button.isEnabled = false
-        thread {
-            val result = runCatching { GitHub.account(token) }
-            runOnUiThread {
-                button.isEnabled = true
-                result.onSuccess {
-                    store.signIn(token, it)
-                    field.text.clear()
-                    show()
-                }.onFailure { toast("Sign in failed: ${it.message}") }
-            }
+    private fun confirmRemove(account: Account) {
+        if (Syncer.running.isNotEmpty()) return toast("Wait for the sync to finish")
+        val used = store.repos.count { it.account == account.id }
+        val effect = when (used) {
+            0 -> "No repo uses it."
+            1 -> "1 repo uses it and stops syncing until you add the account again. Its files stay."
+            else -> "$used repos use it and stop syncing until you add the account again. Their files stay."
         }
+        AlertDialog.Builder(this)
+            .setTitle("Remove @${account.login}?")
+            .setMessage("GitDroid forgets this sign-in on this phone. $effect")
+            .setNegativeButton("Cancel", null)
+            .setPositiveButton("Remove") { _, _ ->
+                store.removeAccount(account.id)
+                show()
+            }
+            .show()
     }
 
     @Deprecated("Deprecated in Java")
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
         val uri = data?.data
         if (requestCode != PICK_FOLDER || resultCode != RESULT_OK || uri == null) return
-        // The picker returns "volume:path"; Git needs a real file path.
-        if (uri.authority != "com.android.externalstorage.documents") {
-            return toast("Pick a folder under the phone's own storage")
-        }
-        val id = DocumentsContract.getTreeDocumentId(uri)
-        val volume = id.substringBefore(':')
-        val base = when (volume) {
-            "primary" -> Environment.getExternalStorageDirectory()
-            "home" -> Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOCUMENTS)
-            else -> File("/storage", volume)
-        }
-        store.root = File(base, id.substringAfter(':')).path.trimEnd('/')
+        val folder = pickedFolder(uri) ?: return toast("Pick a folder under the phone's own storage")
+        store.root = folder.path
         show()
-    }
-
-    override fun onOptionsItemSelected(item: MenuItem): Boolean {
-        if (item.itemId != android.R.id.home) return super.onOptionsItemSelected(item)
-        finish()
-        return true
     }
 
     private fun toast(text: String) = Toast.makeText(this, text, Toast.LENGTH_LONG).show()

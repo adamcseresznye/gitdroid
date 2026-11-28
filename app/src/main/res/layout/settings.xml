@@ -1,79 +1,109 @@
 <?xml version="1.0" encoding="utf-8"?>
-<ScrollView xmlns:android="http://schemas.android.com/apk/res/android"
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
     android:layout_width="match_parent"
-    android:layout_height="match_parent">
+    android:layout_height="match_parent"
+    android:orientation="vertical">
 
     <LinearLayout
-        android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:orientation="vertical"
-        android:padding="16dp">
+        style="@style/Header"
+        android:paddingStart="8dp">
+
+        <ImageButton
+            android:id="@+id/back"
+            style="@style/IconButton"
+            android:contentDescription="Back"
+            android:src="@drawable/ic_back" />
 
         <TextView
-            android:layout_width="match_parent"
+            style="@style/Header.Title"
             android:layout_height="wrap_content"
-            android:text="1. GitHub token"
-            android:textAppearance="?android:attr/textAppearanceMedium" />
-
-        <TextView
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:autoLink="web"
-            android:text="Create a fine-grained token at https://github.com/settings/personal-access-tokens/new with the permission Contents: Read and write." />
-
-        <EditText
-            android:id="@+id/token"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:hint="Paste token"
-            android:importantForAutofill="no"
-            android:inputType="textPassword" />
-
-        <Button
-            android:id="@+id/save"
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:text="Sign in" />
-
-        <TextView
-            android:id="@+id/account"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content" />
-
-        <TextView
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="24dp"
-            android:text="2. Folder for new repos"
-            android:textAppearance="?android:attr/textAppearanceMedium" />
-
-        <TextView
-            android:id="@+id/root"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content" />
-
-        <Button
-            android:id="@+id/folder"
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:text="Choose folder" />
-
-        <TextView
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="24dp"
-            android:text="3. File access"
-            android:textAppearance="?android:attr/textAppearanceMedium" />
-
-        <TextView
-            android:id="@+id/accessState"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content" />
-
-        <Button
-            android:id="@+id/access"
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:text="Change file access" />
+            android:accessibilityHeading="true"
+            android:text="Settings" />
     </LinearLayout>
-</ScrollView>
+
+    <ScrollView
+        android:layout_width="match_parent"
+        android:layout_height="match_parent">
+
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:orientation="vertical"
+            android:padding="20dp">
+
+            <TextView
+                style="@style/Heading"
+                android:text="GitHub accounts" />
+
+            <TextView
+                android:id="@+id/noAccounts"
+                style="@style/Body"
+                android:layout_marginTop="8dp"
+                android:text="No account linked yet." />
+
+            <LinearLayout
+                android:id="@+id/accounts"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:orientation="vertical" />
+
+            <Button
+                android:id="@+id/addAccount"
+                style="@style/Btn"
+                android:layout_marginTop="12dp"
+                android:text="Add account" />
+
+            <TextView
+                style="@style/Heading"
+                android:layout_marginTop="36dp"
+                android:text="Folder for new repos" />
+
+            <TextView
+                android:id="@+id/root"
+                style="@style/Body"
+                android:layout_marginTop="8dp" />
+
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="12dp"
+                android:orientation="horizontal">
+
+                <Button
+                    android:id="@+id/openRoot"
+                    style="@style/Btn.Soft"
+                    android:layout_marginEnd="10dp"
+                    android:text="Open folder" />
+
+                <Button
+                    android:id="@+id/folder"
+                    style="@style/Btn.Soft"
+                    android:text="Change" />
+            </LinearLayout>
+
+            <TextView
+                style="@style/Heading"
+                android:layout_marginTop="36dp"
+                android:text="File access" />
+
+            <TextView
+                android:id="@+id/accessState"
+                style="@style/Body"
+                android:layout_marginTop="8dp" />
+
+            <Button
+                android:id="@+id/access"
+                style="@style/Btn.Soft"
+                android:layout_marginTop="12dp"
+                android:text="Change file access" />
+
+            <TextView
+                style="@style/Body"
+                android:layout_marginTop="36dp"
+                android:autoLink="web"
+                android:text="To withdraw GitDroid's access on GitHub, visit https://github.com/settings/applications"
+                android:textColorLink="@color/link"
+                android:textSize="14sp" />
+        </LinearLayout>
+    </ScrollView>
+</LinearLayout>

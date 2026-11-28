@@ -1,19 +1,80 @@
 <?xml version="1.0" encoding="utf-8"?>
-<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
     android:layout_width="match_parent"
-    android:layout_height="match_parent">
+    android:layout_height="match_parent"
+    android:orientation="vertical">
 
-    <ListView
-        android:id="@+id/list"
-        android:layout_width="match_parent"
-        android:layout_height="match_parent" />
+    <LinearLayout style="@style/Header">
 
-    <TextView
-        android:id="@+id/empty"
+        <ImageView
+            android:layout_width="40dp"
+            android:layout_height="40dp"
+            android:importantForAccessibility="no"
+            android:src="@drawable/ic_logo" />
+
+        <TextView
+            style="@style/Header.Title"
+            android:layout_height="wrap_content"
+            android:accessibilityHeading="true"
+            android:text="GitDroid" />
+
+        <ImageButton
+            android:id="@+id/syncAll"
+            style="@style/IconButton"
+            android:contentDescription="Sync all repos"
+            android:src="@drawable/ic_sync"
+            android:tooltipText="Sync all" />
+
+        <ImageButton
+            android:id="@+id/settings"
+            style="@style/IconButton"
+            android:contentDescription="Settings"
+            android:src="@drawable/ic_settings"
+            android:tooltipText="Settings" />
+    </LinearLayout>
+
+    <FrameLayout
         android:layout_width="match_parent"
-        android:layout_height="match_parent"
-        android:gravity="center"
-        android:padding="32dp"
-        android:text="No repos yet. Set up your token and folder in Settings, then tap Add repo."
-        android:textAppearance="?android:attr/textAppearanceMedium" />
-</FrameLayout>
+        android:layout_height="0dp"
+        android:layout_weight="1">
+
+        <ListView
+            android:id="@+id/list"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            android:divider="@null" />
+
+        <LinearLayout
+            android:id="@+id/empty"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            android:gravity="center"
+            android:orientation="vertical"
+            android:padding="40dp">
+
+            <ImageView
+                android:layout_width="112dp"
+                android:layout_height="112dp"
+                android:importantForAccessibility="no"
+                android:src="@drawable/ic_launcher_foreground"
+                android:background="@drawable/empty_circle" />
+
+            <TextView
+                style="@style/Heading"
+                android:layout_marginTop="24dp"
+                android:gravity="center"
+                android:text="No repos yet" />
+
+            <TextView
+                android:id="@+id/emptyText"
+                style="@style/Body"
+                android:layout_marginTop="8dp"
+                android:gravity="center" />
+        </LinearLayout>
+    </FrameLayout>
+
+    <Button
+        android:id="@+id/add"
+        style="@style/Btn.Ink"
+        android:layout_margin="16dp" />
+</LinearLayout>

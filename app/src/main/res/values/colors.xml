@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="paper">#FFFFFF</color>
+    <color name="ink">#111111</color>
+    <color name="muted">#555555</color>
+    <color name="rule">#E4E4E4</color>
+    <color name="soft">#F0F0F0</color>
+    <color name="header">#111111</color>
+    <color name="error">#B3261E</color>
+    <color name="link">#1B62A8</color>
+    <!-- Line colours: deep enough for white button text. -->
+    <color name="line_orange">#C4401C</color>
+    <color name="line_blue">#1F6FBF</color>
+    <color name="line_green">#0F7F57</color>
+    <color name="line_purple">#7446C2</color>
+    <color name="line_amber">#8F6200</color>
+    <bool name="light_nav">true</bool>
+</resources>

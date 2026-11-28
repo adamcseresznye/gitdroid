@@ -7,9 +7,9 @@
     <application
         android:name=".App"
         android:allowBackup="false"
-        android:icon="@drawable/icon"
+        android:icon="@mipmap/ic_launcher"
         android:label="GitDroid"
-        android:theme="@android:style/Theme.DeviceDefault.DayNight">
+        android:theme="@style/Theme.GitDroid">
 
         <activity
             android:name=".MainActivity"
@@ -21,9 +21,10 @@
             </intent-filter>
         </activity>
 
+        <activity android:name=".SetupActivity" />
+
         <activity
             android:name=".SettingsActivity"
-            android:label="Settings"
             android:parentActivityName=".MainActivity" />
     </application>
 </manifest>
