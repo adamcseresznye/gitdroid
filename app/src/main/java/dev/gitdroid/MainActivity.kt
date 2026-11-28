@@ -57,14 +57,17 @@ class MainActivity : Activity() {
         list.setOnItemClickListener { _, _, position, _ -> showRepo(repos[position]) }
     }
 
+    private val onSyncChange: () -> Unit = { refresh() }
+
     override fun onStart() {
         super.onStart()
-        Syncer.listener = ::refresh
+        Syncer.listener = onSyncChange
         refresh()
     }
 
     override fun onStop() {
-        Syncer.listener = null
+        // A newer copy of this screen starts before the old one stops; leave its listener alone.
+        if (Syncer.listener === onSyncChange) Syncer.listener = null
         confirmDialog?.dismiss()
         confirmDialog = null
         super.onStop()
@@ -162,9 +165,18 @@ class MainActivity : Activity() {
             })
         }
         val list = ListView(this).apply { adapter = names }
+        val side = (20 * resources.displayMetrics.density).toInt()
+        val noMatch = TextView(this).apply {
+            text = "No match. Check on GitHub that your token includes this repo."
+            setPadding(0, side, 0, side)
+            visibility = View.GONE
+        }
+        list.emptyView = noMatch
         val content = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
+            setPadding(side, 0, side, 0)
             addView(search)
+            addView(noMatch)
             addView(list)
         }
         val dialog = AlertDialog.Builder(this).setTitle("Add repo").setView(content)
