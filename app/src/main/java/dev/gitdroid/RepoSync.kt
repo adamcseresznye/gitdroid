@@ -9,9 +9,14 @@ import org.eclipse.jgit.lib.Constants
 import org.eclipse.jgit.lib.FileMode
 import org.eclipse.jgit.lib.NullProgressMonitor
 import org.eclipse.jgit.lib.ObjectId
+import org.eclipse.jgit.lib.ObjectInserter
 import org.eclipse.jgit.lib.PersonIdent
 import org.eclipse.jgit.lib.ProgressMonitor
 import org.eclipse.jgit.lib.Repository
+import org.eclipse.jgit.merge.MergeAlgorithm
+import org.eclipse.jgit.merge.MergeChunk
+import org.eclipse.jgit.diff.RawText
+import org.eclipse.jgit.diff.RawTextComparator
 import org.eclipse.jgit.revwalk.RevCommit
 import org.eclipse.jgit.revwalk.RevWalk
 import org.eclipse.jgit.revwalk.filter.RevFilter
@@ -184,8 +189,8 @@ class RepoSync(
         val base = walk.next()?.let { walk.parseCommit(it) }
 
         val found = mutableListOf<String>()
-        val files = mergeFiles(read(repo, base), read(repo, ours), read(repo, theirs), found)
         repo.newObjectInserter().use { inserter ->
+            val files = mergeFiles(repo, inserter, read(repo, base), read(repo, ours), read(repo, theirs), found)
             val cache = DirCache.newInCore()
             val builder = cache.builder()
             files.forEach { (path, entry) ->
@@ -224,11 +229,14 @@ class RepoSync(
     }
 
     /**
-     * Whole-file three-way merge. Where both sides changed a file, GitHub's version keeps the name and
-     * the phone's is stored beside it. Phone paths that clash with GitHub's (file against folder, or
+     * Three-way merge. Where both sides changed a text file, the edits are merged line by line when
+     * they do not overlap. Otherwise (overlapping edits, binary or added/deleted files, mode changes)
+     * GitHub's version keeps the name and the phone's is stored beside it. Phone paths that clash with GitHub's (file against folder, or
      * names differing only in case, which shared storage cannot hold) are renamed the same way.
      */
     private fun mergeFiles(
+        repo: Repository,
+        inserter: ObjectInserter,
         base: Map<String, Entry>,
         ours: Map<String, Entry>,
         theirs: Map<String, Entry>,
@@ -245,7 +253,7 @@ class RepoSync(
                 o == t -> o
                 o == b -> t
                 t == b -> o
-                else -> t.also { if (o != null) conflicts += path to o }
+                else -> lineMerge(repo, inserter, b, o, t) ?: t.also { if (o != null) conflicts += path to o }
             } ?: continue
             if (t != null) keep[path] = winner else phoneOnly += path to winner
         }
@@ -283,6 +291,43 @@ class RepoSync(
         phoneOnly.forEach { place(it.first, it.second, false) }
         conflicts.forEach { place(it.first, it.second, true) }
         return keep
+    }
+
+    /**
+     * Both sides' edits to one regular text file, merged line by line. Where they touch the same lines,
+     * GitHub's lines are kept followed by the phone's, so nothing is lost and no copy is made. Null
+     * for binary files, added/deleted files and mode changes.
+     */
+    private fun lineMerge(repo: Repository, inserter: ObjectInserter, b: Entry?, o: Entry?, t: Entry?): Entry? {
+        if (b == null || o == null || t == null) return null
+        val mode = b.mode
+        if (o.mode != mode || t.mode != mode) return null
+        if (mode != FileMode.REGULAR_FILE && mode != FileMode.EXECUTABLE_FILE) return null
+        val bytes = listOf(b, o, t).map { repo.open(it.id, Constants.OBJ_BLOB).bytes }
+        if (bytes.any { RawText.isBinary(it) }) return null
+        val texts = bytes.map { RawText(it) }
+        val result = MergeAlgorithm().merge(RawTextComparator.DEFAULT, texts[0], texts[1], texts[2])
+        val out = java.io.ByteArrayOutputStream()
+        var noNewline = false
+        var phoneSide: MergeChunk? = null
+        val ordered = result.flatMap { chunk ->
+            when {
+                chunk.conflictState == MergeChunk.ConflictState.NO_CONFLICT -> listOf(chunk)
+                chunk.sequenceIndex == 1 -> { phoneSide = chunk; emptyList() }
+                chunk.sequenceIndex == 2 -> listOfNotNull(chunk, phoneSide).also { phoneSide = null }
+                else -> emptyList() // base side of a conflict
+            }
+        }
+        for (chunk in ordered) {
+            val text = texts[chunk.sequenceIndex]
+            for (i in chunk.begin until chunk.end) {
+                text.writeLine(out, i)
+                out.write(10) // '\n'
+                noNewline = text.isMissingNewlineAtEnd && i == text.size() - 1
+            }
+        }
+        val merged = out.toByteArray().let { if (noNewline) it.copyOf(it.size - 1) else it }
+        return Entry(mode, inserter.insert(Constants.OBJ_BLOB, merged))
     }
 
     private fun copyName(name: String, n: Int): String {

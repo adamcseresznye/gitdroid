@@ -12,8 +12,8 @@ android {
         // shortcut: only tested on Android 13; lower after testing older versions.
         minSdk = 33
         targetSdk = 34
-        versionCode = 1
-        versionName = "0.1"
+        versionCode = 2
+        versionName = "0.2"
     }
     buildTypes {
         // shortcut: debug-key signature for personal sideloading; needs a real key before any release.
